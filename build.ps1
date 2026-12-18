@@ -1,11 +1,22 @@
-﻿$ErrorActionPreference='Stop'
+﻿param([string]$Zig='zig')
+$ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
-$fx=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
 New-Item -ItemType Directory -Force -Path bin,obj | Out-Null
-$opts=@('/nologo','/optimize+','/codepage:65001','/resource:src\Pocket.xaml,Pocket.xaml','/r:System.Xaml.dll','/r:System.Management.dll',"/r:$fx\WPF\WindowsBase.dll","/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\PresentationFramework.dll",'src\Profiles.cs','src\Pocket.cs')
-& "$fx\csc.exe" /target:exe /out:obj\Check.exe /main:Check @opts src\Check.cs
-if($LASTEXITCODE){throw 'Compile checks failed'}
-& .\obj\Check.exe
-if($LASTEXITCODE){throw 'Tests failed'}
-& "$fx\csc.exe" /target:winexe /win32icon:obj\pocket.ico /out:bin\CodexPocket.exe @opts
-if($LASTEXITCODE){throw 'Compile app failed'}
+if($Zig -eq 'zig' -and (Test-Path -LiteralPath 'obj\zig-x86_64-windows-0.14.1\zig.exe')) {
+    $Zig=(Resolve-Path 'obj\zig-x86_64-windows-0.14.1\zig.exe').Path
+}
+function Invoke-Compiler {
+    & $Zig @args
+    if($LASTEXITCODE -ne 0){throw 'Build failed'}
+}
+$flags=@('cc','-target','x86_64-windows-gnu','-Os','-s','-DUNICODE','-D_UNICODE',
+    '-fno-exceptions','-fno-rtti','-luser32','-lgdi32','-lgdiplus','-lshell32',
+    '-lole32','-loleaut32','-lwbemuuid','-luuid','-ldwmapi')
+Invoke-Compiler rc /fo obj/app.res src/app.rc
+Invoke-Compiler @flags src/test.cpp obj/app.res -o obj/test.exe
+& .\obj\test.exe
+if($LASTEXITCODE -ne 0){throw 'Validation failed'}
+Invoke-Compiler @flags src/main.cpp obj/app.res '-Wl,--subsystem,windows' -o obj/CodexPocket.exe
+if(Get-Process CodexPocket -ErrorAction SilentlyContinue){throw 'Close the pocket launcher before installing the build.'}
+Copy-Item -LiteralPath obj\CodexPocket.exe -Destination bin\CodexPocket.exe -Force
+Get-Item bin\CodexPocket.exe | Select-Object Name,Length

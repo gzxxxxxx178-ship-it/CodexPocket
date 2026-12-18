@@ -1,3 +1,10 @@
-# 维护
-在项目目录用 Windows PowerShell 或 PowerShell 7 运行 .\build.ps1。构建前先关闭口袋选择页，ChatGPT 可保持打开。脚本使用系统 .NET Framework 4.x 的 C# 编译器及 WPF，无需下载依赖。
-脚本先编译并运行 obj\Check.exe。测试会查询本机 ChatGPT 软件包以及本会话的进程，实际启动和切换操作使用模拟函数，生成预览 obj\preview.png 和图标。任一检查失败即停止。通过后生成 bin\CodexPocket.exe。桌面快捷方式指向此文件，移动程序后需重新创建快捷方式。
+﻿# 构建与测试
+
+开发环境使用 Windows x64、PowerShell 7 及 Zig 0.14.1 官方 Windows x64 工具链。运行成品无需单独安装这些工具。
+
+1. 在项目根目录执行 `.\build.ps1 -Zig 'C:\tools\zig\zig.exe'`，也可将 zig 放入 PATH 后直接运行 `.\build.ps1`。
+2. 构建使用 Zig 自带的 C++ 前端和资源编译器，先运行 src/test.cpp，生成 obj/preview-native.png，然后生成 bin/CodexPocket.exe。测试会显示检测到的应用与窗口布尔值，不执行账号登录。
+3. 运行 .\measure.ps1。默认独立启动三次，每次等界面就绪后再等待 4 秒，读工作集、专用字节和 CPU 时间，然后关闭该次测试启动的选择器。也可用 -File 指定此前版本。
+4. 运行 .\package.ps1。从清单创建 ZIP，再解压到带中文和空格的新目录，验证哈希、启动、重复打开和关闭。dist 目录生成 ZIP 与校验文件。
+
+验收前先关闭选择器，可保留官方应用窗口。编译器缓存、发布构建和测试输出均不进入仓库。

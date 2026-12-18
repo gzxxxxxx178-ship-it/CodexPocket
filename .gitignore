@@ -4,3 +4,4 @@ obj/
 *.log
 *.env
 auth.json
+dist/
