@@ -1,24 +1,29 @@
 ﻿# Codex 口袋
 
-Windows 上的双账号桌面启动器。用主号和副号分别打开 ChatGPT 桌面版，或直接切回已打开的窗口。选择完成后启动器退出。
+在 Windows 上为多个 ChatGPT / Codex 账号创建独立的桌面入口。账号名称自己取，点击即可打开或切换窗口。选择完成后启动器退出。
 
-**[下载 Windows x64 便携版 · 1.1.0](https://github.com/gzxxxxxx178-ship-it/CodexPocket/releases/download/v1.1.0/CodexPocket-v1.1.0-win-x64.zip)**　·　[发布记录与 SHA-256](https://github.com/gzxxxxxx178-ship-it/CodexPocket/releases/latest)
+**[下载 Windows x64 便携版 · 1.2.0](https://github.com/gzxxxxxx178-ship-it/CodexPocket/releases/download/v1.2.0/CodexPocket-v1.2.0-win-x64.zip)**　·　[版本记录与 SHA-256](https://github.com/gzxxxxxx178-ship-it/CodexPocket/releases/latest)
 
-![两个独立的账号入口](docs/preview.png)
+![示例账号列表](docs/preview.png)
 
 ## 开始使用
 
-1. 先安装并启动一次官方 ChatGPT Windows 桌面版，需包含 Codex，软件包名为 OpenAI.Codex。
-2. 下载上面的便携包，全部解压到固定文件夹，双击 `CodexPocket.exe`。可以右键为它创建桌面快捷方式。
-3. 选择主号或副号，或按 **1**、**2**。主号沿用默认环境，副号首次打开时请在官方窗口登录另一个账号，注意核对浏览器选择的邮箱。按 **Esc** 退出选择页。
+1. 先安装并启动一次含 Codex 的官方 ChatGPT Windows 桌面版（软件包 OpenAI.Codex）。下载上方 ZIP，全部解压，双击 `CodexPocket.exe`。
+2. 点 **＋ 添加账号**，输入例如“工作”的名称并保存。点新卡片，在官方窗口登录相应账号。添加入口不会自动注册新账号。
+3. 用 **编辑** 改名或隐藏入口。点 **已隐藏 → 恢复** 可找回原有入口。改名和隐藏都不会更换登录目录。
+4. 每页最多显示四个账号。用滚轮或左右键翻页，按 **1–4** 打开当前页对应的账号，按 **N** 添加，按 **F2** 编辑选中项。Esc 取消或退出。
 
-本工具独立开发，与 OpenAI 无隶属关系。便携包不含官方客户端或账号。实测 Windows 11 x64 与 OpenAI.Codex 26.1215.2850.0。应用更新可能改变启动参数或目录结构。如窗口未按预期分开，请先核对实际登录账号。
+## 从 1.1 升级
 
-## 数据与资源
+关闭选择器，替换原来的 EXE 即可。主号沿用官方默认环境，副号继续使用 `%USERPROFILE%\.codex-secondary`。这两个入口也可以改名。
 
-- 主号使用应用默认目录。副号数据保存在 `%USERPROFILE%\.codex-secondary`。本工具不读取登录凭据。只转发发布的 ZIP，切勿分享账号数据目录。
-- “窗口已打开”只表示检测到窗口。两套环境仍使用同一 Windows 用户权限，能访问相同文件。避免同时编辑同一个项目。
-- 在一台 Windows 11 电脑上，选择页打开 4 秒后的工作集中位数为 **20.61 MiB**，此前版本为 135.36 MiB。测量只包含启动器。详见[实测结果](docs/roadmap.md)。
-- EXE 未签名。可用 PowerShell 的 `Get-FileHash` 核验 ZIP 与发布页提供的 SHA-256。请遵守系统安全提示。
+新增账号使用 `%USERPROFILE%\.codex-pocket` 下的独立编号目录，列表保存在其中的 `accounts.tsv`。该文件包含本机显示名称、编号和隐藏状态。请保留列表和对应目录。只分享发布的 ZIP，切勿分享本机账号目录。
 
-[使用说明](docs/使用说明.txt) · [设计](design/architecture.md) · [本地构建和测试](docs/README.md)
+## 适用范围
+
+- 第三方启动器，与 OpenAI 无隶属关系。仅提供本地入口，不包含客户端或账号。Windows 11 x64 已实测。官方客户端版本变化可能影响多开，请核实实际登录身份。
+- “窗口已打开”只表示检测到窗口。多个账号使用相同 Windows 用户权限，可访问相同文件。避免同时修改同一项目。隐藏不会注销账号。
+- 本机选择页打开 4 秒后的工作集中位数为 **19.98 MiB**，不包括官方应用。详见[测试记录](docs/roadmap.md)。
+- EXE 未签名。可用 PowerShell 的 `Get-FileHash` 将 ZIP 哈希与发布页 SHA-256 比对。请遵守系统安全提示。
+
+[使用说明](docs/使用说明.txt) · [设计](design/architecture.md) · [本地构建与测试](docs/README.md)

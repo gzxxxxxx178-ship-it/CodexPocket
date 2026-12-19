@@ -5,15 +5,21 @@
 #include <wbemidl.h>
 #include <strsafe.h>
 
+#include "accounts.h"
 namespace Profiles {
 const wchar_t family[]=L"OpenAI.Codex_2p2nqsd0c76g0";
 const wchar_t appId[]=L"shell:AppsFolder\\OpenAI.Codex_2p2nqsd0c76g0!App";
 wchar_t root[1024],home[1024],data[1024],exe[2048];
-HWND windows[2]={};
-bool configure(const wchar_t *profile) {
-    return profile && profile[0] && SUCCEEDED(StringCchPrintfW(root,1024,L"%s\\.codex-secondary",profile))
+bool paths(int slot){
+    if(slot<1||slot>=Accounts::count)return false;
+    HRESULT result=slot==1?StringCchCopyW(root,1024,Accounts::legacy):
+        StringCchPrintfW(root,1024,L"%s\\%s",Accounts::base,Accounts::items[slot].id);
+    return SUCCEEDED(result)
       && SUCCEEDED(StringCchPrintfW(home,1024,L"%s\\CodexHome",root))
       && SUCCEEDED(StringCchPrintfW(data,1024,L"%s\\DesktopData",root));
+}
+bool configure(const wchar_t *profile){
+    return Accounts::configure(profile)&&paths(1);
 }
 bool init() {
     PWSTR profile=nullptr;
@@ -45,7 +51,10 @@ int classify(const wchar_t *cmd){
         if(!_wcsnicmp(args[i],L"--user-data-dir",15)){
             const wchar_t *dir=args[i][15]==L'=' ? args[i]+16 :
                 (!args[i][15] && i+1<n ? args[i+1] : L"");
-            result=!_wcsicmp(dir,data)?1:-1;
+            result=-1;
+            for(int slot=1;slot<Accounts::count;slot++){
+                if(paths(slot)&&!_wcsicmp(dir,data)){result=slot;break;}
+            }
             if(result<0)break;
         }
     }
@@ -64,7 +73,7 @@ BOOL CALLBACK match(HWND w,LPARAM arg){
 }
 // Query only desktop-app processes in this Windows session. Do not inspect login files.
 bool scan() {
-    windows[0]=windows[1]=nullptr;
+    for(int i=0;i<Accounts::count;i++)Accounts::items[i].window=nullptr;
     IWbemLocator *loc=nullptr;
     if(FAILED(CoCreateInstance(CLSID_WbemLocator,nullptr,CLSCTX_INPROC_SERVER,IID_IWbemLocator,(void**)&loc)))return false;
     IWbemServices *svc=nullptr;
@@ -94,11 +103,10 @@ bool scan() {
             int slot=classify(cmd.bstrVal);
             if(slot>=0){
                 Found f={(DWORD)id.lVal,nullptr};EnumWindows(match,(LPARAM)&f);
-                if(f.wnd)windows[slot]=f.wnd;
+                if(f.wnd)Accounts::items[slot].window=f.wnd;
             }
         }
         VariantClear(&path);VariantClear(&cmd);VariantClear(&id);row->Release();
-        if(windows[0]&&windows[1])break;
     }
     rows->Release();
     return SUCCEEDED(hr) && hr!=WBEM_S_TIMEDOUT;
@@ -108,11 +116,6 @@ bool focus(HWND w){
     if(IsIconic(w))ShowWindowAsync(w,SW_RESTORE);
     if(!SetForegroundWindow(w) && GetForegroundWindow()!=w)FlashWindow(w,TRUE);
     return true;
-}
-bool mkdirSafe(const wchar_t* dir){
-    if(CreateDirectoryW(dir,nullptr))return true;
-    DWORD attr=GetFileAttributesW(dir);
-    return attr!=INVALID_FILE_ATTRIBUTES && (attr&FILE_ATTRIBUTE_DIRECTORY) && !(attr&FILE_ATTRIBUTE_REPARSE_POINT);
 }
 // Construct an explicit environment for the secondary child, leaving the parent untouched.
 wchar_t *environment(){
@@ -139,26 +142,32 @@ wchar_t *environment(){
     FreeEnvironmentStringsW(src);
     return block;
 }
-const wchar_t* launch(int slot){
-    if(!installed())return L"未找到兼容的 ChatGPT 桌面版。请先从 Microsoft Store 安装含 Codex 的官方应用，启动一次后重试。";
-    if(slot==0){
-        wchar_t explorer[1024];
-        UINT n=GetWindowsDirectoryW(explorer,1024);
-        if(!n||n>=1024 || FAILED(StringCchCatW(explorer,1024,L"\\explorer.exe")) ||
-           (INT_PTR)ShellExecuteW(nullptr,L"open",explorer,appId,nullptr,SW_SHOWNORMAL)<=32)
-            return L"无法打开主号，请检查 Windows 开始菜单里的 ChatGPT。";
-        return nullptr;
-    }
-    if(slot!=1 || !mkdirSafe(root)||!mkdirSafe(home)||!mkdirSafe(data))
-        return L"无法创建副号目录，请检查用户目录的访问权限和磁盘空间。";
+const wchar_t* launchIsolated(int slot,HANDLE *child=nullptr){
+    if(!paths(slot) || (slot>1&&!Accounts::folder(Accounts::base)) ||
+        !Accounts::folder(root)||!Accounts::folder(home)||!Accounts::folder(data))
+        return L"无法创建独立账号目录，请检查用户目录的访问权限和磁盘空间。";
     wchar_t cmd[4096];
     if(FAILED(StringCchPrintfW(cmd,4096,L"\"%s\" --user-data-dir=\"%s\"",exe,data)))return L"安装路径过长。";
     auto env=environment();if(!env)return L"无法创建独立的启动环境。";
     STARTUPINFOW si={};si.cb=sizeof(si);PROCESS_INFORMATION pi={};
     BOOL ok=CreateProcessW(exe,cmd,nullptr,nullptr,FALSE,CREATE_UNICODE_ENVIRONMENT,env,root,&si,&pi);
     HeapFree(GetProcessHeap(),0,env);
-    if(!ok)return L"无法启动副号，请检查官方应用是否已更新。";
-    CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
+    if(!ok)return L"无法启动独立账号，请检查官方应用是否已更新。";
+    CloseHandle(pi.hThread);
+    if(child)*child=pi.hProcess;else CloseHandle(pi.hProcess);
     return nullptr;
+}
+const wchar_t* launch(int slot){
+    if(slot<0||slot>=Accounts::count||Accounts::items[slot].hidden)return L"账号入口不可用";
+    if(!installed())return L"未找到兼容的 ChatGPT 桌面版。请先从 Microsoft Store 安装含 Codex 的官方应用，启动一次后重试。";
+    if(slot==0){
+        wchar_t explorer[1024];
+        UINT n=GetWindowsDirectoryW(explorer,1024);
+        if(!n||n>=1024 || FAILED(StringCchCatW(explorer,1024,L"\\explorer.exe")) ||
+           (INT_PTR)ShellExecuteW(nullptr,L"open",explorer,appId,nullptr,SW_SHOWNORMAL)<=32)
+            return L"无法打开默认账号，请检查 Windows 开始菜单里的 ChatGPT。";
+        return nullptr;
+    }
+    return launchIsolated(slot);
 }
 }
