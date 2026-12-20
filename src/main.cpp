@@ -105,9 +105,9 @@ void draw(Graphics &g){
             label(g,initial,37,y+13,48,48,21,fg[c],true,true);
         }
         label(g,a.name,97,y+10,216,28,17,0xff172135,true);
-        SolidBrush dot(a.window?0xff12a379:0xffa6b1c2);
+        SolidBrush dot(a.needsRestart?0xffd48523:a.window?0xff12a379:0xffa6b1c2);
         g.FillEllipse(&dot,100,y+48,7,7);
-        label(g,archived?L"点击恢复入口":(a.window?L"窗口已打开":(known?L"点击打开":L"打开或切换窗口")),112,y+40,197,22,12,0xff5e697b);
+        label(g,archived?L"点击恢复入口":a.needsRestart?L"需重启以使用 Skydive":(a.window?L"窗口已打开":(known?L"点击打开":L"打开或切换窗口")),112,y+40,197,22,12,0xff5e697b);
         if(!archived){
             roundBox(g,317,y+25,23,23,5,0xffffffff,0xffdbe1eb);
             wchar_t shortcut[]={wchar_t(L'1'+i),0};
@@ -229,6 +229,13 @@ void choose(HWND w,int action){
     if(edit){startEdit(w,slot);return;}
     SetCursor(LoadCursorW(nullptr,IDC_WAIT));
     known=Profiles::scan();
+    if(a.needsRestart){
+        SetCursor(LoadCursorW(nullptr,IDC_ARROW));
+        MessageBoxW(w,L"这个账号仍在使用旧的启动方式，Skydive 可能报错 15700。\n\n请先保存任务，再从该账号的应用菜单或系统托盘完全退出，然后用口袋重新打开。只关闭窗口可能仍会在后台运行。\n\n口袋不会强制结束进程。",title,MB_ICONINFORMATION|MB_OK);
+        if(Profiles::focus(a.window))DestroyWindow(w);
+        else InvalidateRect(w,nullptr,FALSE);
+        return;
+    }
     if(!Profiles::focus(a.window)){
         auto error=Profiles::launch(slot);
         if(error){

@@ -139,11 +139,18 @@ int main(int argc,char**){
     verify(!Accounts::parse(damaged));
     verify(Profiles::configure(temp)&&Accounts::load());
     verify(Accounts::count==18&&Profiles::classify(cmd)==17);
-    verify(GetModuleFileNameW(nullptr,Profiles::exe,2048));
+    wchar_t testExe[2048],alias[2048];
+    verify(GetModuleFileNameW(nullptr,testExe,2048));
+    verify(!Profiles::isAppAlias(testExe));
+    verify(!Profiles::desktopAlias(alias,2));
+    verify(Profiles::identity(GetCurrentProcess())==APPMODEL_ERROR_NO_PACKAGE);
+    verify(Profiles::missingIdentity(GetCurrentProcessId()));
+    printf("Desktop execution alias available: %d\n",Profiles::desktopAlias(alias,2048));
+    verify(!Accounts::items[1].needsRestart);
     int indices[]={1,2,17};
     for(int index:indices){
         HANDLE child=nullptr;DWORD exitCode=1;
-        verify(!Profiles::launchIsolated(index,&child)&&child);
+        verify(!Profiles::spawnIsolated(index,testExe,child)&&child);
         verify(WaitForSingleObject(child,5000)==WAIT_OBJECT_0);
         verify(GetExitCodeProcess(child,&exitCode)&&exitCode==0);
         CloseHandle(child);

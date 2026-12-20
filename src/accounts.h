@@ -9,6 +9,7 @@ struct Account {
     wchar_t id[39],name[nameLimit+1];
     bool hidden;
     HWND window;
+    bool needsRestart; // runtime only, never saved to accounts.tsv
 };
 Account *items=nullptr;
 int count=0,capacity=0;

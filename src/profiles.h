@@ -9,7 +9,7 @@
 namespace Profiles {
 const wchar_t family[]=L"OpenAI.Codex_2p2nqsd0c76g0";
 const wchar_t appId[]=L"shell:AppsFolder\\OpenAI.Codex_2p2nqsd0c76g0!App";
-wchar_t root[1024],home[1024],data[1024],exe[2048];
+wchar_t root[1024],home[1024],data[1024];
 bool paths(int slot){
     if(slot<1||slot>=Accounts::count)return false;
     HRESULT result=slot==1?StringCchCopyW(root,1024,Accounts::legacy):
@@ -29,6 +29,7 @@ bool init() {
     return ok;
 }
 bool installed(){
+    wchar_t exe[2048];
     UINT32 count=64,length=16384;
     WCHAR names[16384]; PWSTR packages[64];
     if(GetPackagesByPackageFamily(family,&count,packages,&length,names)!=ERROR_SUCCESS)return false;
@@ -39,6 +40,39 @@ bool installed(){
         if(GetFileAttributesW(exe)!=INVALID_FILE_ATTRIBUTES)return true;
     }
     return false;
+}
+// Resolve the registered alias inside this package's own namespace. Never
+// search PATH or fall back to the raw WindowsApps executable (error 15700).
+bool isAppAlias(const wchar_t *path){
+    HANDLE h=CreateFileW(path,FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+                         nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(h==INVALID_HANDLE_VALUE)return false;
+    FILE_ATTRIBUTE_TAG_INFO tag={};
+    bool valid=GetFileInformationByHandleEx(h,FileAttributeTagInfo,&tag,sizeof(tag)) &&
+               tag.ReparseTag==IO_REPARSE_TAG_APPEXECLINK;
+    CloseHandle(h);
+    return valid;
+}
+bool desktopAlias(wchar_t *path,size_t length){
+    PWSTR local=nullptr;
+    if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local)))return false;
+    HRESULT result=StringCchPrintfW(path,length,L"%s\\Microsoft\\WindowsApps\\%s\\chatgpt-desktop.exe",local,family);
+    CoTaskMemFree(local);
+    return SUCCEEDED(result)&&isAppAlias(path);
+}
+LONG identity(HANDLE process){
+    wchar_t actual[256]={};
+    UINT32 n=256;
+    LONG status=GetPackageFamilyName(process,&n,actual);
+    if(status!=ERROR_SUCCESS)return status;
+    return _wcsicmp(actual,family)==0?ERROR_SUCCESS:ERROR_INVALID_DATA;
+}
+bool missingIdentity(DWORD pid){
+    HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+    if(!process)return false;
+    LONG status=identity(process);
+    CloseHandle(process);
+    return status==APPMODEL_ERROR_NO_PACKAGE;
 }
 int classify(const wchar_t *cmd){
     if(!cmd||!*cmd)return -1;
@@ -73,7 +107,10 @@ BOOL CALLBACK match(HWND w,LPARAM arg){
 }
 // Query only desktop-app processes in this Windows session. Do not inspect login files.
 bool scan() {
-    for(int i=0;i<Accounts::count;i++)Accounts::items[i].window=nullptr;
+    for(int i=0;i<Accounts::count;i++){
+        Accounts::items[i].window=nullptr;
+        Accounts::items[i].needsRestart=false;
+    }
     IWbemLocator *loc=nullptr;
     if(FAILED(CoCreateInstance(CLSID_WbemLocator,nullptr,CLSCTX_INPROC_SERVER,IID_IWbemLocator,(void**)&loc)))return false;
     IWbemServices *svc=nullptr;
@@ -103,7 +140,9 @@ bool scan() {
             int slot=classify(cmd.bstrVal);
             if(slot>=0){
                 Found f={(DWORD)id.lVal,nullptr};EnumWindows(match,(LPARAM)&f);
-                if(f.wnd)Accounts::items[slot].window=f.wnd;
+                auto &a=Accounts::items[slot];
+                if(f.wnd)a.window=f.wnd;
+                if(slot>0&&missingIdentity(f.pid))a.needsRestart=true;
             }
         }
         VariantClear(&path);VariantClear(&cmd);VariantClear(&id);row->Release();
@@ -142,7 +181,8 @@ wchar_t *environment(){
     FreeEnvironmentStringsW(src);
     return block;
 }
-const wchar_t* launchIsolated(int slot,HANDLE *child=nullptr){
+const wchar_t* spawnIsolated(int slot,const wchar_t *exe,HANDLE &child){
+    child=nullptr;
     if(!paths(slot) || (slot>1&&!Accounts::folder(Accounts::base)) ||
         !Accounts::folder(root)||!Accounts::folder(home)||!Accounts::folder(data))
         return L"无法创建独立账号目录，请检查用户目录的访问权限和磁盘空间。";
@@ -154,7 +194,22 @@ const wchar_t* launchIsolated(int slot,HANDLE *child=nullptr){
     HeapFree(GetProcessHeap(),0,env);
     if(!ok)return L"无法启动独立账号，请检查官方应用是否已更新。";
     CloseHandle(pi.hThread);
-    if(child)*child=pi.hProcess;else CloseHandle(pi.hProcess);
+    child=pi.hProcess;
+    return nullptr;
+}
+const wchar_t* launchIsolated(int slot){
+    wchar_t alias[2048];
+    if(!desktopAlias(alias,2048))
+        return L"找不到 ChatGPT 的应用执行别名 chatgpt-desktop.exe。请检查 Windows 设置中的「应用执行别名」及官方应用安装状态。";
+    HANDLE child=nullptr;
+    auto error=spawnIsolated(slot,alias,child);
+    if(error)return error;
+    LONG status=identity(child);
+    CloseHandle(child);
+    if(status==APPMODEL_ERROR_NO_PACKAGE)
+        return L"Windows 未授予应用包身份（15700）。请退出该独立实例，确认官方客户端和应用执行别名正常后再试。";
+    if(status!=ERROR_SUCCESS)
+        return L"未能验证新进程的 ChatGPT 应用包身份，请核对官方应用的安装状态。";
     return nullptr;
 }
 const wchar_t* launch(int slot){
